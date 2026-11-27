@@ -1,0 +1,776 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>wsview</title>
+<style>
+  :root {
+    --bg: #17181c;
+    --bg2: #1e2026;
+    --bg3: #262931;
+    --fg: #d9dde7;
+    --dim: #8b93a3;
+    --line: #2f333d;
+    --c2s: #6cb6ff;
+    --s2c: #ffb86c;
+    --ok: #7ee787;
+    --bad: #ff7b72;
+    --accent: #b392f0;
+    --panel-w: min(44vw, 760px);
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--fg);
+    font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 10px;
+    background: var(--bg2);
+    border-bottom: 1px solid var(--line);
+    flex: 0 0 auto;
+  }
+  #filter {
+    flex: 1 1 auto;
+    min-width: 160px;
+    background: var(--bg);
+    color: var(--fg);
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    padding: 5px 8px;
+    font: inherit;
+    outline: none;
+  }
+  #filter:focus { border-color: var(--accent); }
+  #filter.bad { border-color: var(--bad); }
+  #filter::placeholder { color: #5f6776; }
+  .chk {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--dim);
+    user-select: none;
+    white-space: nowrap;
+  }
+  .dirs { display: flex; border: 1px solid var(--line); border-radius: 4px; overflow: hidden; }
+  .dirs button {
+    background: var(--bg);
+    color: var(--dim);
+    border: 0;
+    border-right: 1px solid var(--line);
+    padding: 5px 9px;
+    font: inherit;
+    cursor: pointer;
+  }
+  .dirs button:last-child { border-right: 0; }
+  .dirs button.on { background: var(--bg3); color: var(--fg); }
+  #count { color: var(--dim); white-space: nowrap; min-width: 84px; text-align: right; }
+  #wipe {
+    background: var(--bg);
+    color: var(--bad);
+    border: 1px solid #5a2a2a;
+    border-radius: 4px;
+    padding: 5px 9px;
+    font: inherit;
+    cursor: pointer;
+  }
+  #wipe:hover { background: #3a1d1d; color: #ff9c95; }
+
+  #list {
+    flex: 1 1 auto;
+    overflow-y: auto;
+    overflow-x: hidden;
+    position: relative;
+    outline: none;
+  }
+  #list:focus-visible { outline: 1px solid var(--line); outline-offset: -1px; }
+  .row {
+    display: grid;
+    grid-template-columns: 88px 26px 170px 56px minmax(0, 1fr);
+    align-items: baseline;
+    gap: 0;
+    height: 21px;
+    padding: 0 10px;
+    border-bottom: 1px solid #20232a;
+    white-space: nowrap;
+    cursor: pointer;
+    contain: layout paint;
+  }
+  .row:hover { background: var(--bg2); }
+  .row.sel { background: var(--bg3); }
+  .row.hidden { display: none; }
+  .row > span { overflow: hidden; text-overflow: ellipsis; }
+  .time { color: #6f7787; }
+  .dir { font-weight: 700; }
+  .row.c2s .dir { color: var(--c2s); }
+  .row.s2c .dir { color: var(--s2c); }
+  .host { color: #9ecbff; }
+  .size { color: #6f7787; text-align: right; padding-right: 10px; }
+  .payload { color: var(--fg); }
+  .row.meta { height: 18px; color: var(--dim); font-style: italic; }
+  .row.meta .payload { color: var(--dim); }
+  .row.meta.open .payload { color: var(--ok); }
+  .row.meta.close .payload { color: var(--bad); }
+  .row.meta .size { color: transparent; }
+
+  #empty {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #5f6776;
+    pointer-events: none;
+  }
+  #empty[hidden] { display: none; }
+
+  #banner {
+    flex: 0 0 auto;
+    padding: 5px 10px;
+    text-align: center;
+    background: #3a2d12;
+    color: #f0c674;
+    border-bottom: 1px solid #5a4520;
+  }
+  #jump {
+    position: fixed;
+    right: 18px;
+    bottom: 18px;
+    background: var(--accent);
+    color: #16121c;
+    border: 0;
+    border-radius: 14px;
+    padding: 7px 13px;
+    font: inherit;
+    font-weight: 700;
+    cursor: pointer;
+    box-shadow: 0 2px 10px #0008;
+  }
+  body.panel #jump { right: calc(var(--panel-w) + 18px); }
+  body.panel #list { margin-right: var(--panel-w); }
+
+  #panel {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: var(--panel-w);
+    min-width: 380px;
+    max-width: 92vw;
+    background: var(--bg2);
+    border-left: 1px solid var(--line);
+    display: flex;
+    flex-direction: column;
+    box-shadow: -8px 0 24px #0006;
+    z-index: 10;
+  }
+  #panel[hidden] { display: none; }
+  #panel header {
+    background: var(--bg3);
+    justify-content: space-between;
+  }
+  #panel .title { color: var(--fg); font-weight: 700; overflow: hidden; text-overflow: ellipsis; }
+  #panel .meta { color: var(--dim); padding: 6px 10px; border-bottom: 1px solid var(--line); }
+  #panel .tools { display: flex; gap: 6px; }
+  #panel .tools button {
+    background: var(--bg);
+    color: var(--dim);
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    padding: 4px 8px;
+    font: inherit;
+    cursor: pointer;
+  }
+  #panel .tools button:hover { color: var(--fg); }
+  #payload {
+    flex: 1 1 auto;
+    overflow: auto;
+    margin: 0;
+    padding: 10px;
+    white-space: pre;
+    word-break: normal;
+    color: var(--fg);
+    background: var(--bg);
+  }
+  #payload.wrap { white-space: pre-wrap; overflow-wrap: anywhere; }
+  #payload .json-key { color: #79c0ff; }
+  #payload .json-str { color: #7ee787; }
+  #payload .json-num { color: #ffa657; }
+  #payload .json-lit { color: #d2a8ff; }
+</style>
+</head>
+<body>
+<header id="topbar">
+  <input id="filter" type="text" autocomplete="off" spellcheck="false"
+         title="space-separated terms are AND, a leading - excludes, the regex toggle makes every term a regex"
+         placeholder="filter: foo bar  -noise">
+  <label class="chk"><input id="regex" type="checkbox"> regex</label>
+  <label class="chk" title="show the newest messages first"><input id="newest" type="checkbox" checked> new on top</label>
+  <div class="dirs" role="group" aria-label="direction">
+    <button data-dir="all" class="on">all</button>
+    <button data-dir="c2s">client→server</button>
+    <button data-dir="s2c">server→client</button>
+  </div>
+  <span id="count">0 / 0</span>
+  <button id="wipe" title="delete all messages">wipe</button>
+</header>
+<div id="banner" hidden></div>
+<main id="list" tabindex="0"><div id="empty">waiting for WebSocket messages…</div></main>
+<button id="jump" hidden></button>
+<aside id="panel" hidden>
+  <header>
+    <span class="title" id="panelTitle">message</span>
+    <span class="tools">
+      <button id="jsonBtn" title="toggle JSON formatting" hidden>raw</button>
+      <button id="wrapBtn" title="toggle wrapping">wrap</button>
+      <button id="copyBtn" title="copy payload">copy</button>
+      <button id="closeBtn" title="close panel">close</button>
+    </span>
+  </header>
+  <div class="meta" id="panelMeta"></div>
+  <pre id="payload"></pre>
+</aside>
+<script>
+"use strict";
+
+const MAX_ROWS = 2000;
+const PREVIEW_CHARS = 400;
+
+const list = document.getElementById("list");
+const topbar = document.getElementById("topbar");
+const empty = document.getElementById("empty");
+const filterInput = document.getElementById("filter");
+const regexBox = document.getElementById("regex");
+const newestBox = document.getElementById("newest");
+const countEl = document.getElementById("count");
+const banner = document.getElementById("banner");
+const jump = document.getElementById("jump");
+const panel = document.getElementById("panel");
+const payload = document.getElementById("payload");
+const panelMeta = document.getElementById("panelMeta");
+const panelTitle = document.getElementById("panelTitle");
+const jsonBtn = document.getElementById("jsonBtn");
+
+const rows = [];
+let shown = 0;
+let dirFilter = "all";
+let autoScroll = true;
+let newCount = 0;
+let newestTop = true;
+const STORE_KEY = "wsview.newestTop";
+try {
+  const saved = localStorage.getItem(STORE_KEY);
+  if (saved !== null) newestTop = saved === "1";
+} catch (err) {
+  // localStorage can be disabled. Keep the default.
+}
+newestBox.checked = newestTop;
+
+let jsonPretty = true;
+try {
+  const saved = localStorage.getItem("wsview.jsonPretty");
+  if (saved !== null) jsonPretty = saved === "1";
+} catch (err) {
+  // Keep the default when storage is unavailable.
+}
+let rafId = 0;
+let pending = [];
+let droppedPending = 0;
+let wipeAt = 0;
+let connectedOnce = false;
+let bannerTimer = 0;
+let filterTimer = 0;
+let selected = null;
+let compiled = { include: [], exclude: [] };
+
+function escapeRegExp(s) {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function parseFilter() {
+  const raw = filterInput.value.trim();
+  const useRegex = regexBox.checked;
+  const include = [];
+  const exclude = [];
+  if (raw) {
+    for (const token of raw.split(/\s+/)) {
+      let neg = false;
+      let body = token;
+      if (body.startsWith("-") && body.length > 1) {
+        neg = true;
+        body = body.slice(1);
+      }
+      let re;
+      try {
+        re = new RegExp(useRegex ? body : escapeRegExp(body), "is");
+      } catch (err) {
+        filterInput.classList.add("bad");
+        return false;
+      }
+      (neg ? exclude : include).push(re);
+    }
+  }
+  filterInput.classList.remove("bad");
+  compiled = { include, exclude };
+  return true;
+}
+
+function matches(row) {
+  if (dirFilter !== "all" && row.dataset.dir !== dirFilter) return false;
+  const text = row.searchText;
+  for (const re of compiled.include) {
+    if (!re.test(text)) return false;
+  }
+  for (const re of compiled.exclude) {
+    if (re.test(text)) return false;
+  }
+  return true;
+}
+
+function applyFilter() {
+  shown = 0;
+  for (const row of rows) {
+    const ok = matches(row);
+    row.classList.toggle("hidden", !ok);
+    if (ok) shown++;
+  }
+  updateCount();
+}
+
+function updateCount() {
+  countEl.textContent = shown + " / " + rows.length;
+}
+
+function fmtTime(ts) {
+  const d = new Date(ts * 1000);
+  const p = (n, w) => String(n).padStart(w, "0");
+  return p(d.getHours(), 2) + ":" + p(d.getMinutes(), 2) + ":" +
+    p(d.getSeconds(), 2) + "." + p(d.getMilliseconds(), 3);
+}
+
+function fmtSize(n) {
+  if (n < 1024) return n + " B";
+  if (n < 1024 * 1024) return (n / 1024).toFixed(1) + " KB";
+  return (n / 1024 / 1024).toFixed(1) + " MB";
+}
+
+function cell(cls, text) {
+  const s = document.createElement("span");
+  s.className = cls;
+  s.textContent = text;
+  return s;
+}
+
+function metaText(m) {
+  if (m.kind === "open") return "connected  " + m.url;
+  const code = m.close_code == null ? "?" : m.close_code;
+  const reason = m.close_reason ? "  " + m.close_reason : "";
+  return "closed  " + code + reason;
+}
+
+function preview(m) {
+  if (m.kind !== "msg") return metaText(m);
+  const text = (m.text || "").replace(/\s+/g, " ");
+  const cut = text.slice(0, PREVIEW_CHARS);
+  return m.truncated ? cut + " [truncated]" : cut;
+}
+
+function buildRow(m) {
+  const row = document.createElement("div");
+  const isMsg = m.kind === "msg";
+  row.className = "row " + (isMsg ? m.dir : "meta " + m.kind);
+  row.dataset.dir = isMsg ? m.dir : "";
+  row.dataset.ts = m.ts;
+  row.searchText = isMsg ? m.text || "" : "";
+  row.msg = m;
+
+  row.appendChild(cell("time", fmtTime(m.ts)));
+  row.appendChild(cell("dir", isMsg ? (m.dir === "c2s" ? "▶" : "◀") : "·"));
+  row.appendChild(cell("host", m.host));
+  row.appendChild(cell("size", isMsg ? fmtSize(m.size) : ""));
+  row.appendChild(cell("payload", preview(m)));
+
+  row.addEventListener("click", () => openPanel(row));
+  return row;
+}
+
+function atTail() {
+  if (newestTop) return list.scrollTop <= 24;
+  return list.scrollHeight - list.scrollTop - list.clientHeight < 24;
+}
+
+function scrollToTail() {
+  list.scrollTop = newestTop ? 0 : list.scrollHeight;
+}
+
+function updateJump() {
+  if (newCount > 0 && !autoScroll) {
+    jump.hidden = false;
+    jump.textContent = (newestTop ? "↑ " : "↓ ") + newCount + " new";
+  } else {
+    jump.hidden = true;
+  }
+}
+
+function dropOldest() {
+  const row = rows.shift();
+  if (!row) return;
+  if (!row.classList.contains("hidden")) shown--;
+  if (row === selected) closePanel();
+  row.remove();
+}
+
+function flush() {
+  rafId = 0;
+  if (!pending.length) return;
+  const batch = pending;
+  pending = [];
+  const fresh = [];
+  let freshVisible = 0;
+  for (const m of batch) {
+    const row = buildRow(m);
+    rows.push(row);
+    fresh.push(row);
+    if (matches(row)) {
+      shown++;
+      freshVisible++;
+    } else {
+      row.classList.add("hidden");
+    }
+  }
+
+  const frag = document.createDocumentFragment();
+  if (newestTop) {
+    for (let i = fresh.length - 1; i >= 0; i--) frag.appendChild(fresh[i]);
+    const anchor = list.querySelector(".row");
+    const anchorOffset = anchor ? anchor.offsetTop - list.scrollTop : 0;
+    list.prepend(frag);
+    if (!autoScroll && anchor) {
+      list.scrollTop = anchor.offsetTop - anchorOffset;
+    }
+  } else {
+    for (const row of fresh) frag.appendChild(row);
+    list.appendChild(frag);
+  }
+
+  empty.hidden = true;
+  while (rows.length > MAX_ROWS) dropOldest();
+  if (rows.length) updateCount();
+  if (autoScroll) {
+    scrollToTail();
+  } else {
+    newCount += freshVisible;
+    updateJump();
+  }
+  if (droppedPending) {
+    showBanner("page was busy — dropped " + droppedPending + " older messages", 4000);
+    droppedPending = 0;
+  }
+}
+
+function reorderRows() {
+  const frag = document.createDocumentFragment();
+  if (newestTop) {
+    for (let i = rows.length - 1; i >= 0; i--) frag.appendChild(rows[i]);
+  } else {
+    for (const row of rows) frag.appendChild(row);
+  }
+  list.appendChild(frag);
+}
+
+function wipe() {
+  closePanel();
+  wipeAt = Date.now() / 1000;
+  rows.length = 0;
+  for (const row of list.querySelectorAll(".row")) row.remove();
+  shown = 0;
+  pending = [];
+  droppedPending = 0;
+  newCount = 0;
+  empty.hidden = false;
+  autoScroll = true;
+  updateCount();
+  updateJump();
+  scrollToTail();
+}
+
+function schedule() {
+  if (!rafId) rafId = requestAnimationFrame(flush);
+}
+
+const source = new EventSource("/stream");
+
+source.onopen = () => {
+  banner.hidden = true;
+  if (connectedOnce) showBanner("reconnected — live only, the gap is gone", 5000);
+  connectedOnce = true;
+};
+
+source.onerror = () => {
+  showBanner("disconnected — retrying", 0);
+};
+
+source.onmessage = (ev) => {
+  let m;
+  try {
+    m = JSON.parse(ev.data);
+  } catch (err) {
+    return;
+  }
+  if (wipeAt && m.ts <= wipeAt) return;
+  pending.push(m);
+  if (pending.length > MAX_ROWS * 2) {
+    const cut = pending.length - MAX_ROWS;
+    pending.splice(0, cut);
+    droppedPending += cut;
+  }
+  schedule();
+};
+
+function showBanner(text, ms) {
+  banner.textContent = text;
+  banner.hidden = false;
+  if (bannerTimer) clearTimeout(bannerTimer);
+  bannerTimer = 0;
+  if (ms > 0) {
+    bannerTimer = setTimeout(() => { banner.hidden = true; }, ms);
+  }
+}
+
+function openPanel(row) {
+  const m = row.msg;
+  list.focus({ preventScroll: true });
+  if (selected) selected.classList.remove("sel");
+  selected = row;
+  row.classList.add("sel");
+  panel.hidden = false;
+  document.body.classList.add("panel");
+
+  const kind = m.kind === "msg"
+    ? (m.dir === "c2s" ? "client → server" : "server → client")
+    : m.kind;
+  panelTitle.textContent = kind + "  " + m.host;
+  const bits = [fmtTime(m.ts), m.path];
+  if (m.kind === "msg") {
+    bits.push(fmtSize(m.size));
+    if (m.truncated) bits.push("truncated");
+    if (m.dropped) bits.push("dropped");
+    if (m.injected) bits.push("injected");
+  }
+  panelMeta.textContent = bits.join("   ");
+
+  row.pretty = m.kind === "msg" && !m.truncated ? prettyJson(m.text) : null;
+  renderPayload();
+}
+
+function prettyJson(text) {
+  const trimmed = (text || "").trim();
+  if (!trimmed.startsWith("{") && !trimmed.startsWith("[")) return null;
+  try {
+    return JSON.stringify(JSON.parse(trimmed), null, 2);
+  } catch (err) {
+    return null;
+  }
+}
+
+function renderPayload() {
+  if (!selected) return;
+  const m = selected.msg;
+  if (m.kind !== "msg") {
+    jsonBtn.hidden = true;
+    payload.textContent = metaText(m);
+    return;
+  }
+  const pretty = selected.pretty;
+  jsonBtn.hidden = pretty === null;
+  const usePretty = pretty !== null && jsonPretty;
+  jsonBtn.textContent = usePretty ? "raw" : "json";
+  if (usePretty) {
+    payload.replaceChildren(colorizeJson(pretty));
+  } else {
+    payload.textContent = (m.text || "") + (m.truncated ? "\n\n[truncated]" : "");
+  }
+}
+
+function colorizeJson(text) {
+  const frag = document.createDocumentFragment();
+  const token = /("(?:\\.|[^"\\])*")(\s*:)?|(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)|\b(true|false|null)\b/g;
+  let last = 0;
+  let m;
+  while ((m = token.exec(text)) !== null) {
+    if (m.index > last) {
+      frag.appendChild(document.createTextNode(text.slice(last, m.index)));
+    }
+    if (m[1] !== undefined) {
+      frag.appendChild(jsonSpan(m[2] ? "key" : "str", m[1]));
+      if (m[2]) frag.appendChild(document.createTextNode(m[2]));
+    } else if (m[3] !== undefined) {
+      frag.appendChild(jsonSpan("num", m[3]));
+    } else {
+      frag.appendChild(jsonSpan("lit", m[4]));
+    }
+    last = token.lastIndex;
+  }
+  if (last < text.length) {
+    frag.appendChild(document.createTextNode(text.slice(last)));
+  }
+  return frag;
+}
+
+function jsonSpan(cls, text) {
+  const span = document.createElement("span");
+  span.className = "json-" + cls;
+  span.textContent = text;
+  return span;
+}
+
+function closePanel() {
+  if (selected) selected.classList.remove("sel");
+  selected = null;
+  panel.hidden = true;
+  document.body.classList.remove("panel");
+}
+
+function layout() {
+  panel.style.top = topbar.offsetHeight + "px";
+}
+layout();
+window.addEventListener("resize", layout);
+
+document.getElementById("closeBtn").addEventListener("click", closePanel);
+jsonBtn.addEventListener("click", () => {
+  jsonPretty = !jsonPretty;
+  try {
+    localStorage.setItem("wsview.jsonPretty", jsonPretty ? "1" : "0");
+  } catch (err) {
+    // Ignore storage failures.
+  }
+  renderPayload();
+});
+document.getElementById("wrapBtn").addEventListener("click", () => {
+  payload.classList.toggle("wrap");
+});
+document.getElementById("copyBtn").addEventListener("click", async () => {
+  if (!selected) return;
+  const text = payload.textContent;
+  try {
+    await navigator.clipboard.writeText(text);
+    showBanner("copied", 1200);
+  } catch (err) {
+    const r = document.createRange();
+    r.selectNodeContents(payload);
+    const sel = window.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(r);
+    showBanner("select-all ready — press Ctrl+C", 2500);
+  }
+});
+
+filterInput.addEventListener("input", () => {
+  clearTimeout(filterTimer);
+  filterTimer = setTimeout(() => {
+    if (parseFilter()) applyFilter();
+  }, 120);
+});
+regexBox.addEventListener("change", () => {
+  if (parseFilter()) applyFilter();
+});
+
+newestBox.addEventListener("change", () => {
+  newestTop = newestBox.checked;
+  try {
+    localStorage.setItem(STORE_KEY, newestTop ? "1" : "0");
+  } catch (err) {
+    // Ignore storage failures. The choice just will not survive a reload.
+  }
+  reorderRows();
+  autoScroll = true;
+  newCount = 0;
+  updateJump();
+  scrollToTail();
+});
+
+document.getElementById("wipe").addEventListener("click", wipe);
+
+for (const btn of document.querySelectorAll(".dirs button")) {
+  btn.addEventListener("click", () => {
+    dirFilter = btn.dataset.dir;
+    for (const b of document.querySelectorAll(".dirs button")) {
+      b.classList.toggle("on", b === btn);
+    }
+    applyFilter();
+  });
+}
+
+jump.addEventListener("click", () => {
+  autoScroll = true;
+  newCount = 0;
+  updateJump();
+  scrollToTail();
+});
+
+list.addEventListener("mousedown", () => {
+  list.focus({ preventScroll: true });
+});
+
+list.addEventListener("scroll", () => {
+  if (atTail()) {
+    autoScroll = true;
+    newCount = 0;
+    updateJump();
+  } else {
+    autoScroll = false;
+  }
+});
+
+function walkSelection(step) {
+  if (!selected) return;
+  let row = selected;
+  while (true) {
+    row = step > 0 ? row.nextElementSibling : row.previousElementSibling;
+    if (!row) return;
+    if (row.classList.contains("row") && !row.classList.contains("hidden")) break;
+  }
+  openPanel(row);
+  row.scrollIntoView({ block: "nearest" });
+}
+
+document.addEventListener("keydown", (ev) => {
+  const typing = document.activeElement === filterInput ||
+    document.activeElement === regexBox ||
+    document.activeElement === newestBox;
+  if (
+    !typing && selected &&
+    (ev.key === "ArrowDown" || ev.key === "ArrowUp") &&
+    !ev.ctrlKey && !ev.altKey && !ev.metaKey && !ev.shiftKey
+  ) {
+    ev.preventDefault();
+    walkSelection(ev.key === "ArrowDown" ? 1 : -1);
+    return;
+  }
+  if (ev.key === "Escape") {
+    if (!panel.hidden) {
+      closePanel();
+    } else if (document.activeElement === filterInput) {
+      filterInput.blur();
+    }
+    return;
+  }
+  if (ev.key === "/" && !typing) {
+    ev.preventDefault();
+    filterInput.focus();
+    filterInput.select();
+  }
+});
+</script>
+</body>
+</html>

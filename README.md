@@ -72,6 +72,10 @@ def request(flow: http.HTTPFlow):
   - `:oauth` — filter the view to OAuth-marked flows
   - `:oauth.clear` — clear marks and the OAuth view filter
   - `:oauth.status` — marked flow count, tracked values, window, filter state
+- [WebSocket View](./wsview/wsview.py) shows all WebSocket text messages from every connection in one live browser page, with payload filtering. Commands:
+  - `:ws` — start the page and open it
+  - `:ws.status` — server status
+  - `:ws.stop` — stop the server
 
 
 ## Tor upstream with Rotator
