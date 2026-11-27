@@ -247,15 +247,13 @@ def show_scopes() -> None:
 
 @command.command("reload.env")
 def reload_env() -> None:
-    global derived_view_filter
     changed = settings.reload()
     new_filter = scope_filters()
-    if ctx.options.view_filter in ("", derived_view_filter):
+    if ctx.options.view_filter != "":
         ctx.options.update_known(view_filter=new_filter)
         filter_note = "view filter refreshed"
     else:
         filter_note = "view filter left as-is (changed manually)"
-    derived_view_filter = new_filter
 
     lines = ["Reloaded .env + inscope/outscope."]
     if not Path(".env").exists():
