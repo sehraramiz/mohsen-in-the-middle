@@ -95,10 +95,10 @@
   #list:focus-visible { outline: 1px solid var(--line); outline-offset: -1px; }
   .row {
     display: grid;
-    grid-template-columns: 88px 26px 170px 56px minmax(0, 1fr);
+    grid-template-columns: 7.4em 2.2em 14.2em 4.7em minmax(0, 1fr);
     align-items: baseline;
     gap: 0;
-    height: 21px;
+    min-height: 1.75em;
     padding: 0 10px;
     border-bottom: 1px solid #20232a;
     white-space: nowrap;
@@ -116,7 +116,7 @@
   .host { color: #9ecbff; }
   .size { color: #6f7787; text-align: right; padding-right: 10px; }
   .payload { color: var(--fg); }
-  .row.meta { height: 18px; color: var(--dim); font-style: italic; }
+  .row.meta { min-height: 1.5em; color: var(--dim); font-style: italic; }
   .row.meta .payload { color: var(--dim); }
   .row.meta.open .payload { color: var(--ok); }
   .row.meta.close .payload { color: var(--bad); }
